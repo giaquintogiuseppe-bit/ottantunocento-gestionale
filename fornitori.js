@@ -10,7 +10,7 @@
    commesse è al netto (come nei costi commessa). Script classico, scope globale.
    ═══════════════════════════════════════════════════════════════════════ */
 
-const FO2 = { filtro:'dapagare', q:'', scelto:null, tab:'panoramica', dati:null, tot:null };
+const FO2 = { filtro:'dapagare', q:'', scelto:null, tab:'panoramica', dati:null, tot:null, vista:'gruppi', fSort:'data_fattura', fDir:-1 };
 
 (function fo2Stile(){
   if(document.getElementById('fo2-css')) return;
@@ -117,10 +117,37 @@ function fo2Render(){
   const root=document.getElementById('fo2-root'); if(!root||!FO2.dati) return;
   const T=FO2.tot;
   const F=[['dapagare','Da pagare',T.conto.dapagare],['vecchie','Aperte da più di 90 giorni',T.conto.vecchie],['confermare','Da confermare',T.conto.confermare],['tutti','Tutti',T.conto.tutti]];
+  const vist=FO2.vista||'gruppi';
+  const togg=`<div style="display:inline-flex;gap:6px;margin-right:8px">
+      <button class="fo2-chip ${vist==='gruppi'?'on':''}" onclick="FO2.vista='gruppi';fo2Render()">📇 Per fornitore</button>
+      <button class="fo2-chip ${vist==='fatture'?'on':''}" onclick="FO2.vista='fatture';fo2Render()">📄 Tutte le fatture</button></div>`;
+  const chips=`<div style="display:flex;gap:6px;flex-wrap:wrap">${F.map(([k,t,n])=>`<button class="fo2-chip ${FO2.filtro===k?'on':''}" onclick="FO2.filtro='${k}';fo2Render()">${t}<span class="n">${n}</span></button>`).join('')}</div>`;
+  const corpo = vist==='fatture'
+    ? `<section class="fo2-pan" aria-label="Tutte le fatture fornitori">
+        <div class="fo2-filtri">
+          <input class="fo2-cerca" type="search" placeholder="Cerca fornitore o numero" value="${esc(FO2.q)}" oninput="FO2.q=this.value;fo2Fatture()">
+          ${chips}
+        </div>
+        <div class="fo2-tabw"><table class="fo2-t">
+          <thead id="fo2-fth"></thead><tbody id="fo2-frighe"></tbody>
+        </table></div>
+        <div id="fo2-finfo" class="fo2-nota" style="margin-top:8px"></div>
+      </section>`
+    : `<section class="fo2-pan" aria-label="Elenco fornitori">
+        <div class="fo2-filtri">
+          <input class="fo2-cerca" type="search" placeholder="Cerca fornitore" value="${esc(FO2.q)}" oninput="FO2.q=this.value;fo2Elenco()">
+          ${chips}
+        </div>
+        <div class="fo2-tabw"><table class="fo2-t">
+          <thead><tr><th>Fornitore</th><th class="r fo2-opz">Fatture</th><th class="r">Da pagare<br><span class="fo2-iva">IVA incl.</span></th><th class="r fo2-opz">Totale fatture<br><span class="fo2-iva">IVA incl.</span></th></tr></thead>
+          <tbody id="fo2-righe"></tbody>
+        </table></div>
+      </section>
+      <section class="fo2-pan" id="fo2-scheda" aria-label="Scheda fornitore"></section>`;
   root.innerHTML=`
     <div class="fo2-testa">
       <div><h2>Fornitori</h2><p>Quanto resta da pagare a ogni fornitore, con le fatture che lo compongono.</p></div>
-      <div class="fo2-az"><button class="bs" onclick="apriPagFornitore()">💸 Pagamento senza fattura</button><button class="bs" onclick="apriCompensazione()">🔁 Compensazione</button></div>
+      <div class="fo2-az">${togg}<button class="bs" onclick="apriPagFornitore()">💸 Pagamento senza fattura</button><button class="bs" onclick="apriCompensazione()">🔁 Compensazione</button></div>
     </div>
     <div class="fo2-tot">
       <div><small>Da pagare · IVA inclusa</small><span class="num">${_f2fm(T.debito)}</span></div>
@@ -128,21 +155,51 @@ function fo2Render(){
       <div><small>Da confermare</small><span class="num">${_f2fm(T.confR)}</span></div>
       <div><small>Fornitori</small><span class="num">${T.fornitori}</span></div>
     </div>
-    <div class="fo2-corpo">
-      <section class="fo2-pan" aria-label="Elenco fornitori">
-        <div class="fo2-filtri">
-          <input class="fo2-cerca" type="search" placeholder="Cerca fornitore" value="${esc(FO2.q)}" oninput="FO2.q=this.value;fo2Elenco()">
-          <div style="display:flex;gap:6px;flex-wrap:wrap">${F.map(([k,t,n])=>`<button class="fo2-chip ${FO2.filtro===k?'on':''}" onclick="FO2.filtro='${k}';fo2Render()">${t}<span class="n">${n}</span></button>`).join('')}</div>
-        </div>
-        <div class="fo2-tabw"><table class="fo2-t">
-          <thead><tr><th>Fornitore</th><th class="r fo2-opz">Fatture</th><th class="r">Da pagare<br><span class="fo2-iva">IVA incl.</span></th><th class="r fo2-opz">Totale fatture<br><span class="fo2-iva">IVA incl.</span></th></tr></thead>
-          <tbody id="fo2-righe"></tbody>
-        </table></div>
-      </section>
-      <section class="fo2-pan" id="fo2-scheda" aria-label="Scheda fornitore"></section>
-    </div>`;
-  fo2Elenco(); fo2Scheda();
+    <div class="fo2-corpo"${vist==='fatture'?' style="display:block"':''}>${corpo}</div>`;
+  if(vist==='fatture') fo2Fatture(); else { fo2Elenco(); fo2Scheda(); }
 }
+
+// ── Vista piatta "Tutte le fatture" ordinabile per colonna (come le Fatture clienti) ──
+function fo2Fatture(){
+  const thead=document.getElementById('fo2-fth'), tb=document.getElementById('fo2-frighe'); if(!tb) return;
+  let rows=[];
+  Object.values(FO2.dati).forEach(d=>{ (d.ff||[]).forEach(f=>rows.push(Object.assign({__forn:d.e.nome}, f))); });
+  const fl=FO2.filtro;
+  if(fl==='dapagare') rows=rows.filter(f=>_pfNum(f.residuo)>0.5 && (f.stato_verificato==='aperta'||f.stato_verificato==='parziale'));
+  else if(fl==='vecchie') rows=rows.filter(f=>(f.stato_verificato==='aperta'||f.stato_verificato==='parziale') && _f2gg(f.data_fattura)>90);
+  else if(fl==='confermare') rows=rows.filter(f=>_pfDaConfermare(f.stato_verificato||''));
+  const q=(FO2.q||'').trim().toLowerCase();
+  if(q) rows=rows.filter(f=>[f.__forn,f.numero,f.rif_fornitore,f.cantiere_nome].some(x=>String(x||'').toLowerCase().includes(q)));
+  const sc=FO2.fSort||'data_fattura', dir=FO2.fDir||-1;
+  const val={ fornitore:f=>f.__forn||'', numero:f=>String(f.numero||''), data_fattura:f=>String(f.data_fattura||''),
+              importo:f=>_pfNum(f.importo), stato:f=>String(f.stato_verificato||''), residuo:f=>_pfNum(f.residuo) };
+  const g=val[sc]||val.data_fattura;
+  rows.sort((a,b)=>{ const x=g(a),y=g(b); const r=(typeof x==='number')?(x-y):String(x).localeCompare(String(y),'it'); return (r*dir) || String(b.data_fattura||'').localeCompare(String(a.data_fattura||'')); });
+  const ar=c=>FO2.fSort===c?(FO2.fDir>0?' ▲':' ▼'):'';
+  const th=(c,lbl,cls)=>`<th class="${cls||''}" style="cursor:pointer" onclick="foFOrdina('${c}')" title="Ordina per ${lbl}">${lbl}${ar(c)}</th>`;
+  thead.innerHTML=`<tr>${th('fornitore','Fornitore')}${th('numero','Numero')}${th('data_fattura','Data')}${th('stato','Stato')}${th('importo','Importo','r')}${th('residuo','Da pagare','r')}</tr>`;
+  tb.innerHTML = rows.length ? rows.map(f=>{
+      const st=_F2_STATI[f.stato_verificato]||[f.stato_verificato||'—','neu'];
+      const res=_pfNum(f.residuo), aperta=f.stato_verificato==='aperta'||f.stato_verificato==='parziale'||_pfDaConfermare(f.stato_verificato||''), gg=_f2gg(f.data_fattura);
+      return `<tr data-n="${esc(f.__forn)}" onclick="fo2ApriDaFlat(this.dataset.n)" style="cursor:pointer">
+        <td><div class="fo2-nome">${esc(f.__forn)}</div>${f.cantiere_nome?`<div class="fo2-sub">${esc(f.cantiere_nome)}</div>`:''}</td>
+        <td class="num">${esc(f.rif_fornitore||f.numero||'—')}</td>
+        <td class="num" style="color:var(--text2)">${_f2data(f.data_fattura)}</td>
+        <td><span class="fo2-b ${st[1]}"${aperta&&gg>90&&st[1]==='warn'?' style="color:var(--f2-bad);background:color-mix(in srgb,var(--f2-bad) 12%,transparent)"':''}>${st[0]}</span></td>
+        <td class="r num" style="font-weight:600">${_f2fm(f.importo)}</td>
+        <td class="r num">${aperta&&res>0.5?`<span style="font-weight:600;${gg>90?'color:var(--f2-bad)':''}">${_f2fm(res)}</span>`:'<span class="fo2-zero">—</span>'}</td></tr>`; }).join('')
+    : `<tr><td colspan="6" class="fo2-vuoto">Nessuna fattura in questa vista.</td></tr>`;
+  const info=document.getElementById('fo2-finfo');
+  if(info){ const tot=rows.reduce((s,f)=>s+_pfNum(f.importo),0),
+      dap=rows.filter(f=>f.stato_verificato==='aperta'||f.stato_verificato==='parziale').reduce((s,f)=>s+_pfNum(f.residuo),0);
+    info.innerHTML=`<b>${rows.length}</b> ${rows.length===1?'fattura':'fatture'} · totale ${_f2fm(tot)} IVA inclusa${dap>0.5?` · da pagare <b class="num">${_f2fm(dap)}</b>`:''}`; }
+}
+function foFOrdina(c){
+  if(FO2.fSort===c) FO2.fDir=-(FO2.fDir||-1);
+  else { FO2.fSort=c; FO2.fDir=(c==='data_fattura'||c==='importo'||c==='residuo')?-1:1; }
+  fo2Fatture();
+}
+function fo2ApriDaFlat(nome){ FO2.vista='gruppi'; FO2.scelto=nome; FO2.tab='fatture'; fo2Render(); const el=document.getElementById('fo2-scheda'); if(el && window.innerWidth<1150) el.scrollIntoView({behavior:'smooth',block:'start'}); }
 
 function fo2Elenco(){
   const tb=document.getElementById('fo2-righe'); if(!tb) return;

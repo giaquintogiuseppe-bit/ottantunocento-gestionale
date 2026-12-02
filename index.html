@@ -14548,6 +14548,15 @@ async function _wdProcessForn(rows, srcName, opt){
         };
       }
     }
+    // 🧹 Scarta i documenti-FANTASMA: nessun numero utile (vuoto o "0"/"ANNO/0") E
+    // nessun importo. Capitava con righe Genya senza numero/rif/totale leggibili →
+    // creavano fatture "0 / 0€" (la guardia a riga-dettaglio non basta perché il
+    // numero interno Genya "0" è una stringa "vera"). Teniamo invece le righe con un
+    // importo > 0 o con un numero documento reale, che restano recuperabili.
+    Object.keys(inv).forEach(k=>{
+      const d=inv[k]; const nn=String(d.numero||'').trim();
+      if((!nn || /^(\d{4}\/)?0$/.test(nn)) && !(Number(d.importo)>0)) delete inv[k];
+    });
     // Anti-doppione sulla STESSA chiave univoca del DB = (numero, fornitore).
     // Il rif_fornitore è storicamente incoerente tra le fonti (a volte è il n. protocollo,
     // a volte il n. documento del fornitore) quindi NON è affidabile per il confronto.
@@ -14795,7 +14804,7 @@ setTimeout(()=>{
 <script src="personale.js?v=20261101b"></script>
 <script src="presenze.js?v=20261102"></script>
 <script src="fatture.js?v=20261112"></script>
-<script src="fornitori.js?v=20261107"></script>
+<script src="fornitori.js?v=20261202"></script>
 <script src="dkv-antifrode.js?v=20261121b"></script>
 <script src="cruscotto.js?v=20261101"></script>
 <script src="menu.js?v=20261103a"></script>
