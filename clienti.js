@@ -253,6 +253,9 @@ function _c2statoFatt(f){
   if(f.scadenza && f.scadenza<_c2oggi()) return `<span class="cli2-b bad">Scaduta ${_c2data(f.scadenza)}</span>`;
   return `<span class="cli2-b neu">${f.scadenza?'Scade '+_c2data(f.scadenza):'Emessa'}</span>`;
 }
+function _c2statoPrev(s){
+  return s==='accettato'?'<span class="cli2-b ok">Accettato</span>':s==='rifiutato'?'<span class="cli2-b bad">Rifiutato</span>':s==='annullato'?'<span class="cli2-b neu">Annullato</span>':`<span class="cli2-b neu">${esc((t=>t.charAt(0).toUpperCase()+t.slice(1))(String(s||'bozza').replace(/_/g,' ')))}</span>`;
+}
 function _c2statoComm(x){
   if(x.stato==='concluso') return '<span class="cli2-b neu">Conclusa</span>';
   if(x.stato==='perso') return '<span class="cli2-b neu">Persa</span>';
@@ -262,7 +265,7 @@ function _c2statoComm(x){
 
 async function cli2Scheda(){
   const el=document.getElementById('cli2-scheda'); if(!el) return;
-  if(CLI2.gruppoSel){ const g=(CLI2.gruppi||[]).find(x=>x.key===CLI2.gruppoSel); if(g){ el.innerHTML=_cli2SchedaGruppo(g); return; } CLI2.gruppoSel=null; }
+  if(CLI2.gruppoSel){ const g=(CLI2.gruppi||[]).find(x=>x.key===CLI2.gruppoSel); if(g){ el.innerHTML=_cli2SchedaGruppo(g); _cli2GruppoCP(g); return; } CLI2.gruppoSel=null; }
   const d=CLI2.scelto && CLI2.dati[CLI2.scelto];
   if(!d){ el.innerHTML='<div class="cli2-vuoto">Scegli un cliente dall\'elenco.</div>'; return; }
   const c=d.c, ps=d.ps, id=c.id;
@@ -298,7 +301,7 @@ async function cli2Scheda(){
     p.innerHTML='<div class="cli2-vuoto">Carico i preventivi…</div>';
     const lista=await _cli2Preventivi(id);
     if(CLI2.scelto!==id || CLI2.tab!=='preventivi') return;
-    const sb = s => s==='accettato'?'<span class="cli2-b ok">Accettato</span>':s==='rifiutato'?'<span class="cli2-b bad">Rifiutato</span>':`<span class="cli2-b neu">${esc(s||'bozza')}</span>`;
+    const sb = _c2statoPrev;
     p.innerHTML = `<div><div class="cli2-h">Preventivi</div>${lista.length?`<div class="cli2-righe">${lista.map(x=>`
       <div class="cli2-riga"><span class="cli2-cod">${esc(x.numero||'')}${x.rev?` r${x.rev}`:''}</span><span class="cli2-tit">${esc(x.oggetto||'')}<div class="cli2-sub">${_c2data(x.data)}</div></span><span class="num">${_c2fm(x.imponibile||x.totale)}</span>${sb(x.stato)}</div>`).join('')}</div>`
       : '<div class="cli2-righe"><div class="cli2-vuoto">Nessun preventivo collegato.</div></div>'}</div><p class="cli2-nota">Importi imponibili. I preventivi si creano e modificano nell'app Amministrazione.</p>`;
@@ -452,5 +455,71 @@ function _cli2SchedaGruppo(g){
       </div>
       ${_cli2Soldi({ daFatt:g.daFatt, daFattList:e.daFatt, daIncassare:g.residuo, scaduto, aperteList:e.fattAperte, incassato:g.incassato,
                     fatturato:g.fatturato, daEmettereList:e.daEmettere, mostraSoc:true, compensato:e.compensato })}
+      <div id="cli2-grp-cp"><div class="cli2-h">Commesse e preventivi</div><div class="cli2-righe"><div class="cli2-vuoto">Carico commesse e preventivi…</div></div></div>
     </div>`;
+}
+
+// Società del gruppo presenti in anagrafica (dal nome, come nella tabella "Società per società")
+function _cli2MembriGruppo(g){
+  const nomi=new Set((g.membri||[]).map(_pcNorm));
+  return Object.values(CLI2.dati||{}).filter(d=>nomi.has(_pcNorm(d.c.ragioneSociale)));
+}
+
+// Preventivi di più clienti in una sola lettura (sola lettura, tabella preventivi)
+async function _cli2PreventiviDi(ids, chiave){
+  if(CLI2.prev[chiave]) return CLI2.prev[chiave];
+  if(!ids.length) return (CLI2.prev[chiave]=[]);
+  try{
+    const r=await fetch(SUPABASE_URL+'/rest/v1/preventivi?select=id,numero,data,oggetto,imponibile,totale,stato,rev,cantiere_id,cliente_id&cliente_id=in.('+ids.map(encodeURIComponent).join(',')+')&order=data.desc',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY},cache:'no-cache'});
+    CLI2.prev[chiave] = r.ok ? await r.json() : [];
+  }catch(e){ CLI2.prev[chiave]=[]; }
+  return CLI2.prev[chiave];
+}
+
+// Scheda referente/gruppo: elenco commesse e preventivi di tutte le società collegate, con stato e importi
+async function _cli2GruppoCP(g){
+  const membri=_cli2MembriGruppo(g);
+  const socDi={}; membri.forEach(d=>{ socDi[d.c.id]=d.c.ragioneSociale; });
+  const visti=new Set(), cant=[];
+  membri.forEach(d=>(d.cant||[]).forEach(x=>{ if(x && !visti.has(x.id)){ visti.add(x.id); cant.push({x, soc:d.c.ragioneSociale}); } }));
+  const ordStato={undefined:0,'':0,in_corso:0,fermo:1,concluso:2,perso:3};
+  cant.sort((a,b)=>((ordStato[a.x.stato]??0)-(ordStato[b.x.stato]??0)) || String(b.x.codice||'').localeCompare(String(a.x.codice||'')));
+  const fattByCant=(membri[0]&&membri[0].fattByCant)||{};
+  const nomeCant={}; (DB.cantieri||[]).forEach(x=>{ if(x&&x.id) nomeCant[x.id]=x.codice||x.nome||''; });
+  const prev=await _cli2PreventiviDi(Object.keys(socDi), 'grp:'+g.key);
+  const box=document.getElementById('cli2-grp-cp');
+  if(!box || CLI2.gruppoSel!==g.key) return;   // nel frattempo è stata aperta un'altra scheda
+
+  const ricTot=cant.reduce((s,k)=>s+_pcRicavo(k.x),0);
+  const fatTot=cant.reduce((s,k)=>s+(fattByCant[k.x.id]||0),0);
+  const inCorso=cant.filter(k=>k.x.stato!=='concluso' && k.x.stato!=='perso').length;
+  const pv=prev.filter(p=>p.stato!=='annullato');
+  const imp=p=>+(p.imponibile||p.totale)||0;
+  const accTot=pv.filter(p=>p.stato==='accettato').reduce((s,p)=>s+imp(p),0);
+  const attesa=pv.filter(p=>p.stato!=='accettato' && p.stato!=='rifiutato');
+  const attTot=attesa.reduce((s,p)=>s+imp(p),0);
+  const mostraSoc=Object.keys(socDi).length>1;
+
+  const righeC = cant.length ? `<div class="cli2-righe">${cant.map(({x,soc})=>{ const r=_pcRicavo(x); const ft=fattByCant[x.id]||0; return `
+      <div class="cli2-riga click" onclick="(typeof cm2ApriDa==='function'?cm2ApriDa:apriDett)('${esc(x.id)}')"><span class="cli2-cod">${esc(x.codice||'')}</span>
+        <span class="cli2-tit">${esc(x.nome||'')}<div class="cli2-sub">${mostraSoc?esc(soc):''}${mostraSoc&&ft?' · ':''}${ft?`fatturato ${_c2fm(ft)}`:''}</div></span>
+        <span class="num">${r?_c2fm(r):'—'}</span>${_c2statoComm(x)}</div>`; }).join('')}</div>`
+    : '<div class="cli2-righe"><div class="cli2-vuoto">Nessuna commessa per le società di questo referente.</div></div>';
+  const righeP = prev.length ? `<div class="cli2-righe">${prev.map(p=>`
+      <div class="cli2-riga"><span class="cli2-cod">${esc(p.numero||'')}${p.rev?` r${p.rev}`:''}</span>
+        <span class="cli2-tit">${esc(p.oggetto||'')}<div class="cli2-sub">${_c2data(p.data)}${mostraSoc&&socDi[p.cliente_id]?` · ${esc(socDi[p.cliente_id])}`:''}${p.cantiere_id&&nomeCant[p.cantiere_id]?` · commessa ${esc(nomeCant[p.cantiere_id])}`:''}</div></span>
+        <span class="num">${_c2fm(imp(p))}</span>${_c2statoPrev(p.stato)}</div>`).join('')}</div>`
+    : '<div class="cli2-righe"><div class="cli2-vuoto">Nessun preventivo collegato.</div></div>';
+
+  box.innerHTML=`
+    <div class="cli2-h">Commesse e preventivi</div>
+    <div class="cli2-cifre" style="margin-bottom:12px">
+      <div class="cli2-cifra"><small>Commesse · in corso</small><span class="num">${cant.length} · ${inCorso}</span></div>
+      <div class="cli2-cifra"><small>Ricavo commesse · imponibile</small><span class="num">${_c2fm(ricTot)}</span></div>
+      <div class="cli2-cifra"><small>Preventivi accettati</small><span class="num">${_c2fm(accTot)}</span></div>
+      <div class="cli2-cifra"><small>Preventivi in attesa (${attesa.length})</small><span class="num">${_c2fm(attTot)}</span></div>
+    </div>
+    <div><div class="cli2-h">Commesse (${cant.length})${fatTot?` · fatturato ${_c2fm(fatTot)} IVA incl.`:''}</div>${righeC}</div>
+    <div style="margin-top:14px"><div class="cli2-h">Preventivi (${prev.length})</div>${righeP}</div>
+    <p class="cli2-nota" style="margin-top:8px">Importi di commesse e preventivi imponibili, IVA esclusa; preventivi annullati esclusi dai totali. Clic su una commessa per aprirne la scheda. Sola lettura: i preventivi si gestiscono nell'app Amministrazione.</p>`;
 }
