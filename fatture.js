@@ -14,7 +14,7 @@ const FT2 = { anno:'' };
   const s=document.createElement('style'); s.id='ft2-css';
   s.textContent=`
   .ft2{--f2-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;--f2-soft:var(--td2,rgba(154,122,31,.06));--f2-sel:var(--td,rgba(154,122,31,.13));
-    --f2-ok:var(--green,#2f7d4f);--f2-bad:var(--red,#b23a2e);--f2-warn:var(--gold,#c07d16);--f2-blu:#3f74b5}
+    --f2-ok:var(--green,#2f7d4f);--f2-bad:var(--red,#b23a2e);--f2-warn:var(--gold,#c07d16);--f2-blu:#3f74b5;--f2-par:#d6782a}
   .ft2 .num{font-family:var(--f2-mono);font-variant-numeric:tabular-nums}
   .ft2-testa{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:14px}
   .ft2-testa h2{font-size:24px;font-weight:700;letter-spacing:-.01em}
@@ -59,6 +59,7 @@ const FT2 = { anno:'' };
   .ft2-b.blu{color:var(--f2-blu);background:color-mix(in srgb,var(--f2-blu) 12%,transparent)}
   .ft2-b.warn{color:var(--f2-warn);background:color-mix(in srgb,var(--f2-warn) 14%,transparent)}
   .ft2-b.bad{color:var(--f2-bad);background:color-mix(in srgb,var(--f2-bad) 12%,transparent)}
+  .ft2-b.par{color:var(--f2-par);background:color-mix(in srgb,var(--f2-par) 15%,transparent)}
   .ft2-b.neu{color:var(--text2);border-color:var(--brd)}
   .ft2-dup{font-size:10px;font-weight:700;color:var(--f2-bad);border:1px solid var(--f2-bad);border-radius:4px;padding:0 4px;margin-left:6px;vertical-align:1px}
   .ft2-barra{height:5px;border-radius:99px;background:var(--f2-soft);border:1px solid var(--brd);overflow:hidden;margin-top:5px;min-width:70px}
@@ -175,7 +176,7 @@ function ft2Lista(){
       const k=_f2Classe(f), s=fattStatoScadenza(f), acc=_fattAccTot(f), resid=_fattResiduo(f), imp=+f.importo||0;
       const isDup=dupSet.has(String(f.id));
       const badge={pagata:['ok','Pagata'],da_emettere:['neu','Da emettere'],annullata:['neu','Annullata (NC)'],nc:['neu','Nota di credito'],
-                   scaduta:['bad','Scaduta'],prossima:['warn','In scadenza'],aperta:['blu','Da incassare']}[k];
+                   scaduta:['bad','Scaduta'],prossima:['warn','In scadenza'],aperta:['blu','Da incassare'],parziale:['par','Parziale']}[(f.stato==='emessa'&&acc>0&&resid>0.009)?'parziale':k];
       const pagTxt=k==='pagata'&&f.data_pagamento?`<div class="ft2-sub">il ${_f2D(f.data_pagamento)}</div>`:(acc>0&&f.stato==='emessa'?`<div class="ft2-sub">acconti ${fmtE(acc)}</div>`:'');
       const perc=imp>0&&f.stato==='emessa'&&acc>0?Math.min(100,Math.round(acc/imp*100)):null;
       return `<tr class="${isDup?'dup':''}" onclick="fattApri(${f.id})">

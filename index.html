@@ -13452,7 +13452,7 @@ function eliminaPagFornitore(id){
 // Fonte: tabella fatture_acquisto (id uuid). Scrive cantiere_id/cantiere_nome/note.
 // ══════════════════════════════════════════════════════════════════════════
 let _fffRows=null; let _fffFiltro='tutte'; let _fffCant=[];
-const _FFF_STATI={pagata_confermata:['Pagata','#3fb98a'],aperta:['Da pagare','#e0a23f'],parziale:['Acconto','#e0a23f'],da_verificare:['Da verificare','#8a95a8'],probabile_pagata_da_confermare:['Prob. pagata','#8a95a8']};
+const _FFF_STATI={pagata_confermata:['Pagata','#3fb98a'],aperta:['Da pagare','#e0645f'],parziale:['Parziale','#d6782a'],da_verificare:['Da verificare','#8a95a8'],probabile_pagata_da_confermare:['Prob. pagata','#8a95a8']};
 function _fffBadge(r){ const v=r.stato_verificato||''; const d=_FFF_STATI[v]||[v||'—','#8a95a8']; return '<span style="display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;background:'+d[1]+'22;color:'+d[1]+';white-space:nowrap">'+esc(d[0])+'</span>'; }
 function _fffBuildCant(){
   _fffCant=(DB.cantieri||[]).filter(c=>c.nome).slice().sort((a,b)=>(b.periodoInizio||'').localeCompare(a.periodoInizio||''));
