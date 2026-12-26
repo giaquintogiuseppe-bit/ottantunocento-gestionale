@@ -365,14 +365,23 @@ function bancaParseEC(aoa){
 // prima di salvare cerco il movimento già presente con stessa data, importo, segno e conto e
 // stesso codice disposizione bancaria (COD. DISP.) — oppure testo vecchio = inizio del nuovo —
 // e riuso la SUA chiave: si aggiorna quello (abbinamenti a mano ed etichette restano).
+// 15/12/2026: un file che copre un intervallo lungo (es. tutto l'anno, 3453 movimenti) superava il
+// limite di righe della REST: la fetch dei movimenti esistenti tornava troncata, i "gemelli" oltre il
+// limite non venivano visti e i movimenti col testo cambiato finivano duplicati. Ora la fetch è paginata.
 function _bCodDisp(m){ const x=String((m.dettagli||'')+' '+(m.operazione||'')).match(/COD\.?\s*DISP\.?\s*(\d{8,})/i); return x?x[1]:null; }
 function _bTesto(m){ return String((m.operazione||'')+'~'+(m.dettagli||'')).replace(/\s+/g,' ').trim().toUpperCase(); }
 async function bancaRiusaChiavi(movs){
   const date=movs.map(m=>m.data).filter(Boolean).sort(); if(!date.length) return 0;
   const url=SUPABASE_URL+'/rest/v1/fisco_banca_movimenti';
-  const r=await fetch(url+'?select=chiave,data,importo,segno,conto,operazione,dettagli&data=gte.'+date[0]+'&data=lte.'+date[date.length-1],{headers:FH()});
-  if(!r.ok) throw new Error('movimenti esistenti HTTP '+r.status);
-  const esist=await r.json(); const per=new Set(esist.map(e=>e.chiave)), presi=new Set(movs.map(m=>m.chiave).filter(k=>per.has(k)));
+  const sel='select=chiave,data,importo,segno,conto,operazione,dettagli&data=gte.'+date[0]+'&data=lte.'+date[date.length-1]+'&order=id.asc';
+  const esist=[];
+  for(let off=0; off<500000; off+=1000){   // paginata: una fetch sola verrebbe troncata dal limite di righe REST sugli intervalli lunghi
+    const r=await fetch(url+'?'+sel+'&limit=1000&offset='+off,{headers:FH()});
+    if(!r.ok) throw new Error('movimenti esistenti HTTP '+r.status);
+    const page=await r.json(); for(const e of page) esist.push(e);
+    if(page.length<1000) break;
+  }
+  const per=new Set(esist.map(e=>e.chiave)), presi=new Set(movs.map(m=>m.chiave).filter(k=>per.has(k)));
   let n=0;
   movs.forEach(m=>{
     if(per.has(m.chiave)) return;
