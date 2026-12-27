@@ -10706,9 +10706,15 @@ function renderCePrevBox(c){
     box.innerHTML='<div style="background:rgba(122,160,255,.08);border:1px solid rgba(122,160,255,.3);border-radius:8px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px">'
       +'<div><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#3a52c4">🧾 Preventivo collegato</div>'
       +'<div style="font-size:15px;font-weight:800;margin-top:2px">'+esc(c.preventivoRef)+'</div></div>'
-      +'<span style="font-size:11px;color:var(--text2);text-align:right">completa<br>in Preventivi</span></div>';
+      +'<div style="display:flex;gap:6px;align-items:center;flex-shrink:0">'
+      +'<button type="button" class="bs" title="Apri nell\'app Preventivi" style="font-size:12px;padding:6px 9px" onclick="window.open(AZIENDA.val(\'app.preventivi\')+\'?prev=\'+encodeURIComponent(\''+esc(c.preventivoRef)+'\'),\'_blank\')">🧾↗</button>'
+      +'<button type="button" class="bs" title="Scollega il preventivo da questa commessa" style="font-size:12px;padding:6px 9px" onclick="scollegaPreventivoCantiere()">✕</button>'
+      +'</div></div>';
   } else if(c){
-    box.innerHTML='<button type="button" onclick="creaPreventivoDaGestionale()" style="width:100%;background:rgba(122,160,255,.08);border:1.5px dashed rgba(122,160,255,.5);border-radius:8px;padding:11px;color:#3a52c4;font-size:14px;font-weight:700;cursor:pointer">🧾 Crea preventivo (bozza)</button>';
+    box.innerHTML='<div style="display:flex;gap:8px;flex-wrap:wrap">'
+      +'<button type="button" onclick="creaPreventivoDaGestionale()" style="flex:1;min-width:150px;background:rgba(122,160,255,.08);border:1.5px dashed rgba(122,160,255,.5);border-radius:8px;padding:11px;color:#3a52c4;font-size:14px;font-weight:700;cursor:pointer">🧾 Crea preventivo (bozza)</button>'
+      +'<button type="button" onclick="apriCollegaPreventivoEsistente()" style="flex:1;min-width:150px;background:rgba(122,160,255,.08);border:1.5px solid rgba(122,160,255,.5);border-radius:8px;padding:11px;color:#3a52c4;font-size:14px;font-weight:700;cursor:pointer">🔗 Collega a esistente</button>'
+      +'</div>';
   } else box.innerHTML='';
 }
 
@@ -10742,6 +10748,77 @@ async function creaPreventivoDaGestionale(){
   if(sel && sel.value){ const cl=(DB.clienti||[]).find(x=>x.id===sel.value); if(cl) committente=cl.ragioneSociale||committente; }
   const box=document.getElementById('ce-prev-box'); if(box) box.innerHTML='<div style="text-align:center;color:var(--text2);font-size:13px;padding:8px">Creazione preventivo…</div>';
   await creaPreventivoCantiere(id, { committente, after:()=>renderCePrevBox(DB.cantieri.find(x=>x.id===id)) });
+}
+
+// ── Collega una commessa a un preventivo GIÀ ESISTENTE (legame bidirezionale) ──
+let _cpeCantId=null, _cpeList=[];
+async function apriCollegaPreventivoEsistente(){
+  const id=document.getElementById('ce-id').value;
+  const c=DB.cantieri.find(x=>x.id===id); if(!c){ toast('Cantiere non trovato'); return; }
+  _cpeCantId=id;
+  const old=document.getElementById('modal-collega-prev'); if(old) old.remove();
+  document.body.insertAdjacentHTML('beforeend',
+    '<div class="mo" id="modal-collega-prev" style="display:flex" onclick="if(event.target.id===\'modal-collega-prev\')this.remove()">'
+    +'<div class="md" style="max-width:720px;width:97%;max-height:92dvh;display:flex;flex-direction:column">'
+    +'<div class="mh"><h3>🔗 Collega «'+esc(c.nome)+'» a un preventivo</h3><button class="mc" onclick="document.getElementById(\'modal-collega-prev\').remove()">✕</button></div>'
+    +'<div class="mb" style="overflow:auto" id="cpe-body"><div style="color:var(--text2);padding:20px">Carico i preventivi…</div></div>'
+    +'</div></div>');
+  try{
+    const r=await fetch(SUPABASE_URL+'/rest/v1/preventivi?select=id,numero,cliente_nome,imponibile,stato,data,cantiere_id&order=creato_il.desc&limit=5000',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY},cache:'no-cache'});
+    _cpeList=await r.json(); if(!Array.isArray(_cpeList))_cpeList=[];
+  }catch(e){ const b=document.getElementById('cpe-body'); if(b) b.innerHTML='<div style="color:#e0645f;padding:20px">Errore nel caricamento: '+esc(e.message||e)+'</div>'; return; }
+  _cpeRender();
+}
+function _cpeRender(){
+  const b=document.getElementById('cpe-body'); if(!b) return;
+  const righe=_cpeList.map(p=>{
+    const hay=((p.numero||'')+' '+(p.cliente_nome||'')).toLowerCase();
+    const giaColl = p.cantiere_id && p.cantiere_id!==_cpeCantId;
+    return '<tr data-h="'+esc(hay)+'" style="border-top:1px solid var(--brd)">'
+      +'<td style="padding:7px 9px;white-space:nowrap;color:var(--text2)">'+esc(fdate(p.data))+'</td>'
+      +'<td style="padding:7px 9px"><b>'+esc(p.numero||'—')+'</b>'+(p.cliente_nome?' <span style="color:var(--text2);font-size:11px">'+esc(p.cliente_nome)+'</span>':'')+(giaColl?' <span style="color:#e8a34b;font-size:10px">⚠ già su un altro cantiere</span>':'')+'</td>'
+      +'<td style="padding:7px 9px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">'+fmtE(p.imponibile)+'</td>'
+      +'<td style="padding:7px 9px;white-space:nowrap"><button class="bs" style="font-size:12px;padding:5px 10px" onclick="_cpeCollega(\''+esc(String(p.id))+'\')">🔗 Collega</button></td>'
+    +'</tr>';
+  }).join('');
+  b.innerHTML=
+    '<input id="cpe-q" oninput="_cpeFilter()" placeholder="🔎 Filtra per numero o cliente…" style="width:100%;background:var(--navy);border:1px solid var(--brd);border-radius:8px;color:var(--text);font-size:13px;padding:8px 10px;margin-bottom:12px">'
+    +'<div style="font-size:11px;color:var(--text2);margin-bottom:10px">Scegli il preventivo: si collega subito a questa commessa, nei due sensi.</div>'
+    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:var(--text2);font-size:11px;text-transform:uppercase;letter-spacing:.03em"><th style="padding:6px 9px">Data</th><th style="padding:6px 9px">Numero / Cliente</th><th style="padding:6px 9px;text-align:right">Imponibile</th><th style="padding:6px 9px"></th></tr></thead><tbody>'
+    +(righe||'<tr><td colspan="4" style="padding:12px;color:var(--text2)">Nessun preventivo in archivio</td></tr>')
+    +'</tbody></table></div>';
+}
+function _cpeFilter(){
+  const el=document.getElementById('cpe-q'); const q=(el?el.value:'').trim().toLowerCase();
+  document.querySelectorAll('#cpe-body tr[data-h]').forEach(tr=>{ tr.hidden = !!q && !tr.getAttribute('data-h').includes(q); });
+}
+async function _cpeCollega(prevId){
+  const p=_cpeList.find(x=>String(x.id)===String(prevId)); if(!p){ toast('Preventivo non trovato'); return; }
+  const c=DB.cantieri.find(x=>x.id===_cpeCantId); if(!c){ toast('Cantiere non trovato'); return; }
+  if(c.preventivoRef && c.preventivoRef!==p.numero){ if(!confirm('Questa commessa ha già il preventivo '+c.preventivoRef+'.\nOK = lo sostituisco con '+p.numero)) return; }
+  if(p.cantiere_id && p.cantiere_id!==c.id){ if(!confirm('Il preventivo '+p.numero+' è già collegato a un altro cantiere.\nOK = lo sposto su questa commessa')) return; }
+  c.preventivoRef=p.numero; c.preventivoId=p.numero;
+  save(); if(typeof cloudSalva==='function') cloudSalva(true);
+  try{
+    const res=await fetch(SUPABASE_URL+'/rest/v1/preventivi?id=eq.'+encodeURIComponent(prevId),{method:'PATCH',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},body:JSON.stringify({cantiere_id:c.id,cantiere_ref:c.id,aggiornato_il:new Date().toISOString()})});
+    if(!res.ok) throw new Error(await _httpErr(res));
+  }catch(e){ toast('⚠ Collegato lato commessa, ma il preventivo non si è aggiornato: '+e.message); }
+  if(typeof invalidaCache==='function') invalidaCache();
+  const m=document.getElementById('modal-collega-prev'); if(m) m.remove();
+  renderCePrevBox(DB.cantieri.find(x=>x.id===_cpeCantId));
+  toast('🔗 Collegato a '+p.numero);
+}
+async function scollegaPreventivoCantiere(){
+  const id=document.getElementById('ce-id').value;
+  const c=DB.cantieri.find(x=>x.id===id); if(!c){ toast('Cantiere non trovato'); return; }
+  const num=c.preventivoRef; if(!num) return;
+  if(!confirm('Scollego il preventivo '+num+' da questa commessa?\nIl preventivo resta in archivio, perde solo il collegamento al cantiere.')) return;
+  delete c.preventivoRef; delete c.preventivoId; delete c._daPreventivo;
+  save(); if(typeof cloudSalva==='function') cloudSalva(true);
+  try{ await fetch(SUPABASE_URL+'/rest/v1/preventivi?numero=eq.'+encodeURIComponent(num),{method:'PATCH',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},body:JSON.stringify({cantiere_id:null,cantiere_ref:null,aggiornato_il:new Date().toISOString()})}); }catch(e){}
+  if(typeof invalidaCache==='function') invalidaCache();
+  renderCePrevBox(DB.cantieri.find(x=>x.id===id));
+  toast('✓ Preventivo scollegato');
 }
 
 function salvaModificaCantiere(){
