@@ -875,6 +875,7 @@ tbody td{padding:10px 14px;vertical-align:middle}
           <div id="dett-ricavo-fonte" style="font-size:11px;color:var(--text2);margin-top:2px"></div>
         </div>
         <div style="display:flex;gap:6px;align-items:center">
+          <button id="dett-prev-btn" class="bs" style="font-size:12px;padding:7px 12px;display:none" title="Apri il preventivo collegato">🧾↗ Preventivo</button>
           <input type="number" id="dett-budget-input" placeholder="Stima €" step="100"
             style="background:var(--navy);border:1px solid var(--brd);border-radius:8px;color:var(--text);font-family:'IBM Plex Mono',monospace;font-size:14px;padding:8px 10px;width:120px;outline:none;display:none">
           <button id="dett-budget-btn" onclick="toggleBudgetEdit()" class="bs" style="font-size:12px;padding:7px 12px" title="Modifica la stima manuale (usata solo se mancano documenti)">✏️ Stima</button>
@@ -6403,6 +6404,15 @@ function rDettCant(){
   if(budgetEl) budgetEl.textContent=(_R.valore>0)?fmt(_R.valore):'Non impostato';
   const fonteEl=document.getElementById('dett-ricavo-fonte');
   if(fonteEl) fonteEl.textContent=_R.valore>0?(_R.fonte||''):'';
+  // pulsante "apri preventivo collegato" (solo se la commessa ha un preventivo)
+  const prevBtn=document.getElementById('dett-prev-btn');
+  if(prevBtn){
+    if(_c && _c.preventivoRef){
+      prevBtn.style.display='inline-block';
+      prevBtn.title='Apri preventivo '+_c.preventivoRef+" nell'app Preventivi";
+      prevBtn.onclick=function(){ window.open(AZIENDA.val('app.preventivi')+'?prev='+encodeURIComponent(_c.preventivoRef),'_blank'); };
+    } else { prevBtn.style.display='none'; prevBtn.onclick=null; }
+  }
   const fattEl=document.getElementById('dett-kpi-fatt');
   if(fattEl) fattEl.textContent=fmt(_c?_maturatoCantiere(_c):0);
   const dafEl=document.getElementById('dett-kpi-daf');
