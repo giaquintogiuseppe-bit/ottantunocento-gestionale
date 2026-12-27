@@ -801,7 +801,7 @@ tbody td{padding:10px 14px;vertical-align:middle}
   <div id="pg-dettaglio-cant" class="pg">
     <!-- Header con titolo e tasto indietro -->
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
-      <button onclick="nav('cantieri')" style="background:var(--navy2);border:1px solid var(--brd);border-radius:8px;padding:7px 12px;color:var(--text);font-family:'IBM Plex Sans',sans-serif;font-size:13px;font-weight:700;cursor:pointer">← Cantieri</button>
+      <button id="dett-back-btn" onclick="nav('cantieri')" style="background:var(--navy2);border:1px solid var(--brd);border-radius:8px;padding:7px 12px;color:var(--text);font-family:'IBM Plex Sans',sans-serif;font-size:13px;font-weight:700;cursor:pointer">← Cantieri</button>
       <div class="pt" id="dett-title" style="margin-bottom:0;font-size:20px"></div>
     </div>
 
@@ -5980,6 +5980,14 @@ function rDettCant(){
   const nome=window._dettCantNome||'';
   if(!nome) return;
   document.getElementById('dett-title').textContent=nome;
+  // tasto "indietro" dinamico: torna alla pagina da cui si è aperto il dettaglio (es. Posizione clienti)
+  const _bb=document.getElementById('dett-back-btn');
+  if(_bb){
+    const _from=window._dettCantFrom||'cantieri';
+    const _lbl={dash:'Dashboard',cantieri:'Cantieri','posizione-clienti':'Posizione clienti','posizione-fornitori':'Posizione fornitori',incassi:'Incassi','clienti-gest':'Clienti','fatture-fornitori':'Fatture fornitori',riepilogo:'Riepilogo',danni:'Danni',fisco:'Fisco',referenti:'Referenti'}[_from]||'Indietro';
+    _bb.textContent='← '+_lbl;
+    _bb.onclick=function(){ nav(_from); };
+  }
   rDettForniture((DB.cantieri||[]).find(x=>x.nome===nome));
 
   // Aggiorna display budget
@@ -6422,6 +6430,7 @@ function aprDett(i){
   const c = (window._cantieri||[])[i];
   if(!c){ alert('Cantiere non trovato'); return; }
   window._dettCantNome = c.nome;
+  window._dettCantFrom = (typeof curPg!=='undefined'&&curPg&&curPg!=='dettaglio-cant')?curPg:'cantieri';
   nav('dettaglio-cant');
 }
 // Esporta l'Excel costi/ricavi di un cantiere (per id, dalle card) senza aprire il dettaglio
@@ -6612,6 +6621,7 @@ function apriDett(cid){
   const c=(DB.cantieri||[]).find(x=>x.id===cid);
   if(!c){ toast('⚠ Cantiere non trovato'); return; }
   window._dettCantNome = c.nome;
+  window._dettCantFrom = (typeof curPg!=='undefined'&&curPg&&curPg!=='dettaglio-cant')?curPg:'cantieri';
   nav('dettaglio-cant');
 }
 
