@@ -5965,7 +5965,7 @@ function rCant(){
               <button class="bs" title="Esporta Excel costi/ricavi del cantiere" onclick="_expCant('${c.id}')">📊</button>
               <button class="bs" onclick="apriModificaCantiere('${c.id}')">✏️</button>
               ${c.preventivoRef
-                ? `<button class="bs" title="Preventivo ${esc(c.preventivoRef)}" onclick="toast('Preventivo collegato: ${c.preventivoRef}')">🧾✓</button>`
+                ? `<button class="bs" title="Apri preventivo ${esc(c.preventivoRef)} nell'app Preventivi" onclick="event.stopPropagation();window.open('https://giaquintogiuseppe-bit.github.io/preventivi/?prev=${encodeURIComponent(c.preventivoRef)}','_blank')">🧾↗</button>`
                 : `<button class="bs" title="Crea preventivo (bozza)" onclick="creaPreventivoCantiere('${c.id}',{after:rCant})">🧾</button>`}
               <button class="bs" style="font-size:11px" onclick="archiviaCantiere('${c.id}')">🗄</button>
               <button class="bd" onclick="elimCantiere('${c.id}')">✕</button>
