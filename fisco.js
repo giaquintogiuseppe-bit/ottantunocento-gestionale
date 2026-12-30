@@ -324,10 +324,30 @@ function _bControparte(op,det,segno){ op=op||''; det=det||''; let m;
 }
 // controparte di un movimento, ricalcolata al volo se non salvata (robusto su dati vecchi)
 function _bCp(m){ return (m.controparte_estratta&&m.controparte_estratta.trim())?m.controparte_estratta:_bControparte(m.operazione,m.dettagli,m.segno); }
-function _bFatture(op,det){ const txt=((op||'')+' '+(det||'')); const out=new Set();
-  const re=/\b(?:fatture|fattura|fatt|ft)\b\.?\s*(?:n(?:r|ro|um|°|º|\.)?\s*\.?\s*)?([0-9][0-9\s\/eE.,]{0,30})/gi; let m;
-  while((m=re.exec(txt))){ const nums=m[1].split(/[^0-9]+/).filter(Boolean);
-    for(const n of nums){ const v=parseInt(n,10); if(v>0 && v<=9999 && !(v>=2020&&v<=2035)) out.add(String(v)); if(out.size>=6) break; } }
+// Numeri di fattura citati nella causale del movimento. Prudente: toglie date, percentuali
+// ("Acconto 40%"/"40 fattura" = percentuale, non numero) e anni; esclude parole che NON sono
+// fatture (offerta, ordine, ddt, cig, iban, mandato, rata, cap ZTL...). Cattura: parola-chiave
+// + numero anche con prefisso fornitore (FPR/INR/m.) e liste "nn. 1566 1567...", e numero prima
+// della parola ("625 fattura saldo"). L'abbinamento vero resta guardato dal nome (PASSO 1).
+const _NONINV=/\b(?:offert\w*|preventiv\w*|ordin\w*|ddt|bolla|cig|cup|iban|bic|swift|trn|cro|mandat\w*|rata|prot\w*|cap|conto|c\/c)\b/i;
+function _bFatture(op,det){
+  let txt=((op||'')+' '+(det||''));
+  txt=txt.replace(/\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/g,' ');                      // date gg/mm/aa(aa)
+  txt=txt.replace(/\b\d{1,3}\s*(?:%|per\s*c\w*|x\s*cento)/gi,' ');                 // "40%", "40 per cento"
+  txt=txt.replace(/\b(acconto\w*\s+)\d{1,3}(\s+(?:fattur|fatt|ft))/gi,'$1$2');     // "acconto 40 fattura" -> toglie il 40 (percentuale)
+  const out=new Set();
+  const push=(cap)=>{ const parts=cap.split(/[^0-9]+/).filter(Boolean);
+    for(let i=0;i<parts.length;i++){ const tok=parts[i];
+      if(tok.length===2 && /\//.test(cap)){ const yy=parseInt(tok,10); if(yy>=20&&yy<=35) continue; } // anno breve "/26"
+      const v=parseInt(tok,10);
+      if(v>0 && v<=9999 && !(v>=2020&&v<=2035)) out.add(String(v));
+      if(out.size>=6) return true; }
+    return false; };
+  let m;
+  const reKw=/(?:fattur[ae]|fatt|ft|f\.t|document[oi]|doc|saldo|pagament\w*)\b[^0-9]{0,8}?([0-9][0-9\s/.,]{0,80})/gi;
+  while((m=reKw.exec(txt))){ const pre=txt.slice(Math.max(0,m.index-16),m.index); if(_NONINV.test(pre)) continue; if(push(m[1])) break; }
+  const reNk=/([0-9][0-9/]{0,8})\s*(?:fattur[ae]|fatt|ft)\b/gi;
+  while((m=reNk.exec(txt))){ if(push(m[1])) break; }
   return [...out];
 }
 function _bNorm(s){ return String(s||'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\b(S\s*R\s*L|S\s*P\s*A|S\s*N\s*C|S\s*A\s*S|SRLS|SSD|ARL|SOCIETA|RESPONSABILITA|LIMITATA|SEMPLIFICATA|UNIPERSONALE|DI|DEL|DELLA|E|THE|SPA|SRL)\b/g,' ').replace(/\s+/g,' ').trim(); }
@@ -585,7 +605,11 @@ function _bancaRiconciliaCalc(){
       // se il pagamento supera di molto il totale fattura, accredita solo fino al totale (il resto resta non attribuito)
       const give=(m.importo>tot*1.02 && tot>0)?tot:m.importo; add(f,give); assigned.push({f,imp:give}); }
     else { targets.forEach(f=>{ const cap=Math.max(0,(f.totale||0)-(attr[f.id]||0)); const give=Math.min(rem,cap||rem); if(give>0){ add(f,give); rem-=give; assigned.push({f,imp:give}); } }); if(rem>0.01 && assigned.length){ assigned[0].imp+=rem; add(assigned[0].f,rem); } }
-    movInfo[m.chiave]={fatt:assigned,tipo:'num'};
+    // GUARDIA NOME: abbinamento "certo" (num, auto-registrabile) solo se anche il nome della
+    // controparte combacia. Numero giusto ma nome diverso -> "nome" (resta da confermare a mano),
+    // così un numero estratto male non attribuisce il pagamento alla controparte sbagliata.
+    const certoNome = assigned.length>0 && assigned.every(a=>_bNomeMatch(a.f.controparte_nome,cp));
+    movInfo[m.chiave]={fatt:assigned,tipo:certoNome?'num':'nome'};
   });
   // PASSO 2: per nome + importo (solo movimenti non ancora abbinati e "significativi")
   BANCA.rows.forEach(m=>{
