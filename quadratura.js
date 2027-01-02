@@ -62,11 +62,16 @@ const _qdTol=t=>Math.max(1, Math.abs(t)*0.005);   // tolleranza: 1 € o mezzo p
 
 async function _qdCaricaGest(){
   if(typeof _fattureCarica==='function') await _fattureCarica();
-  const r=await fetch(SUPABASE_URL+'/rest/v1/fatture_acquisto?select=*',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY},cache:'no-cache'});
-  if(!r.ok) throw new Error('fatture fornitori HTTP '+r.status);
-  const fa=await r.json();
+  // a pagine da 1000 (limite di Supabase). Scritto qui e non in fornitori.js perché questo file gira anche nel robot.
+  const fa=[];
+  for(let da=0;;da+=1000){
+    const r=await fetch(SUPABASE_URL+'/rest/v1/fatture_acquisto?select=*&order=id',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Range-Unit':'items',Range:da+'-'+(da+999)},cache:'no-cache'});
+    if(!r.ok) throw new Error('fatture fornitori HTTP '+r.status);
+    const pag=await r.json(); if(!Array.isArray(pag)) throw new Error('fatture fornitori: risposta non valida');
+    fa.push(...pag); if(pag.length<1000) break;
+  }
   try{ _faRows=fa; if(typeof _fffRows!=='undefined') _fffRows=fa; }catch(e){}
-  return { fatt:(typeof _fatture!=='undefined'&&Array.isArray(_fatture))?_fatture:[], fa:Array.isArray(fa)?fa:[] };
+  return { fatt:(typeof _fatture!=='undefined'&&Array.isArray(_fatture))?_fatture:[], fa };
 }
 
 // Movimenti di banca attribuiti a ciascuna fattura Genya
