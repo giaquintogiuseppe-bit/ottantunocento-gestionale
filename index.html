@@ -5716,10 +5716,9 @@ function _getCostiCantiere(nome){
 async function _ensureFaRows(force){
   if(Array.isArray(_faRows) && !force) return _faRows;
   try{
-    const r=await fetch(SUPABASE_URL+'/rest/v1/fatture_acquisto?select=*&limit=8000',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY},cache:'no-cache'});
-    if(!r.ok) throw new Error(await _httpErr(r));
-    const j=await r.json(); if(!Array.isArray(j)) throw new Error('risposta non valida');
-    _faRows=j; invalidaCache();
+    // a pagine: Supabase restituisce al massimo 1000 righe per lettura, anche con un limit più alto
+    _faRows=await faLeggi('fatture_acquisto?select=*&order=id'); invalidaCache();
+    await faCaricaPagamenti();
   }catch(e){ toast('⚠ Fatture fornitori non caricate: costi fornitori esclusi dai conti ('+(e.message||e)+')'); }
   return Array.isArray(_faRows)?_faRows:[];
 }
@@ -9368,7 +9367,7 @@ async function doExport(){
   // ---- FOGLIO: Fatture fornitori (in entrata) ----
   if(_chk('exp-fatt-forn')){
     let ff=[];
-    try{ const r=await fetch(SUPABASE_URL+'/rest/v1/fatture_acquisto?select=*&limit=20000',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY},cache:'no-cache'}); ff=await r.json(); if(!Array.isArray(ff)) ff=[]; }catch(e){ ff=[]; }
+    try{ ff=await faLeggi('fatture_acquisto?select=*&order=id'); }catch(e){ toast('⚠ Fatture fornitori non caricate: il foglio resta vuoto ('+(e.message||e)+')'); }
     ff=ff.filter(f=>{ const d=f.data_fattura||''; return (!from||d>=from)&&(!to||d<=to); }).sort((a,b)=>(a.data_fattura||'').localeCompare(b.data_fattura||''));
     const rows=[[AZIENDA.intestazione+" – FATTURE FORNITORI  |  "+fdate(from)+' – '+fdate(to)],[],['Rif./Numero','Data','Fornitore','Cantiere','Importo (€)','Residuo (€)','Stato','Pagamento','Note']];
     let tot=0; ff.forEach(f=>{ tot+=parseFloat(f.importo)||0; rows.push([f.rif_fornitore||f.numero||'', fdate(f.data_fattura), f.fornitore||'', f.cantiere_nome||'', parseFloat(f.importo)||0, parseFloat(f.residuo)||0, f.stato_verificato||'', f.metodo_pagamento||'', (f.note||'').replace(/\n/g,' ')]); });
@@ -13611,8 +13610,7 @@ async function rFattureFornitori(){
   _fffBuildCant();
   const el=document.getElementById('fff-list'); if(el) el.innerHTML='<div style="color:var(--text2);padding:16px">Carico le fatture fornitori…</div>';
   try{
-    const r=await fetch(SUPABASE_URL+'/rest/v1/fatture_acquisto?select=*&order=data_fattura.desc.nullslast&limit=8000',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY},cache:'no-cache'});
-    _fffRows=await r.json(); if(!Array.isArray(_fffRows)) _fffRows=[];
+    _fffRows=await faLeggi('fatture_acquisto?select=*&order=data_fattura.desc.nullslast,id');
     _faRows=_fffRows; invalidaCache();   // condivide i dati coi costi commessa / cruscotto
   }catch(e){ if(el) el.innerHTML='<div class="fc" style="color:#e0645f;padding:16px">Errore nel caricamento: '+esc(e.message||e)+'</div>'; return; }
   fffRender();
@@ -13779,7 +13777,7 @@ async function apriCollegaCommessa(){
   try{
     const [rc,rf]=await Promise.all([
       fetch(F.url+'?select=id,numero,cliente,importo,data_fattura,cantiere_id,cantiere_nome&limit=8000',{headers:F.h,cache:'no-cache'}).then(r=>r.json()),
-      fetch(SUPABASE_URL+'/rest/v1/fatture_acquisto?select=id,numero,rif_fornitore,fornitore,importo,data_fattura,cantiere_id,cantiere_nome&limit=8000',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY},cache:'no-cache'}).then(r=>r.json())
+      faLeggi('fatture_acquisto?select=id,numero,rif_fornitore,fornitore,importo,data_fattura,cantiere_id,cantiere_nome&order=id')
     ]);
     const noc=f=>!f.cantiere_id && !String(f.cantiere_nome||'').trim();
     const byDate=(a,b)=>String(b.data_fattura||'').localeCompare(String(a.data_fattura||''));
@@ -14070,21 +14068,20 @@ function _pfCompute(){
     if(isComp){ e.compensato+=imp; tot.compensato+=imp; } else { e.pagatoExtra+=imp; tot.pagatoExtra+=imp; }
     e.extraList.push(p);
   });
+  // acconti versati e non ancora assegnati a una fattura (area Fornitori)
+  let _acc=0; (window._fornAcconti||[]).forEach(p=>{ const e=get(((p.fornitore||'').trim())||'(senza fornitore)'); e.acconti=(e.acconti||0)+p.importo; _acc+=p.importo; });
   const list=Object.values(map);
-  // debito reale = residuo fatture (aperte+parziali) MENO le compensazioni, mai negativo
-  list.forEach(e=>{ e.debito=Math.max(0,(e.apertaR+e.parzR)-(e.compensato||0)); });
+  // debito reale = residuo fatture (aperte+parziali) MENO compensazioni e acconti, mai negativo
+  list.forEach(e=>{ e.debito=Math.max(0,(e.apertaR+e.parzR)-(e.compensato||0)-(e.acconti||0)); });
   list.sort((a,b)=> b.debito-a.debito || b.residuo-a.residuo || a.nome.localeCompare(b.nome));
-  tot.debito=Math.max(0,(tot.apertaR+tot.parzR)-(tot.compensato||0));
+  tot.debito=Math.max(0,(tot.apertaR+tot.parzR)-(tot.compensato||0)-_acc);
   return {list,tot};
 }
 
 async function rPosizioneFornitori(){
   const el=document.getElementById('pf-list'); if(el) el.innerHTML='<div style="color:var(--text2);padding:16px">Carico le fatture fornitori…</div>';
   try{
-    const r=await fetch(SUPABASE_URL+'/rest/v1/fatture_acquisto?select=*',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':'application/json'},cache:'no-cache'});
-    if(!r.ok) throw new Error(await _httpErr(r));
-    _faRows=await r.json();
-    if(!Array.isArray(_faRows)) _faRows=[];
+    _faRows=await faLeggi('fatture_acquisto?select=*&order=id'); await faCaricaPagamenti();
   }catch(e){ if(el) el.innerHTML='<div class="fc" style="color:#e0645f">Errore nel caricamento fornitori: '+esc(e.message||e)+'</div>'; return; }
   pfRender();
 }
@@ -14983,12 +14980,12 @@ setTimeout(()=>{
 <script src="personale.js?v=20261101b"></script>
 <script src="presenze.js?v=20261102"></script>
 <script src="fatture.js?v=20261112"></script>
-<script src="fornitori.js?v=20261202"></script>
+<script src="fornitori.js?v=20270102"></script>
 <script src="dkv-antifrode.js?v=20261121b"></script>
 <script src="cruscotto.js?v=20261101"></script>
-<script src="menu.js?v=20261103a"></script>
+<script src="menu.js?v=20270102"></script>
 <script src="fisco.js?v=20261104a"></script>
-<script src="quadratura.js?v=20261107"></script>
+<script src="quadratura.js?v=20270102"></script>
 <script src="banca.js?v=20261103a"></script>
 <script src="gps.js?v=20261103a"></script>
 </body>

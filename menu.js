@@ -17,8 +17,8 @@ const MENU_AREE = [
       { pg:'referenti', nome:'Referenti' } ],
     nascoste:['report-cliente','clienti-gest'] },   // 'clienti-gest' = anagrafica vecchia: tolta dal menu il 01/11/2026, pagina ancora nel codice
   { id:'fornitori', nome:'Fornitori', icona:'fornitori', schede:[
-      { pg:'fornitori', nome:'Fornitori' }, { pg:'fatture-fornitori', nome:'Fatture fornitori' }, { pg:'posizione-fornitori', nome:'Posizione fornitori' },
-      { pg:'scontrini', nome:'Scontrini e foto' } ] },
+      { pg:'fornitori', nome:'Fornitori' }, { pg:'scontrini', nome:'Scontrini e foto' }, { pg:'fatture-fornitori', nome:'Elenco classico' } ],
+    nascoste:['posizione-fornitori'] },   // sostituita dalla scheda fornitore e dai report della nuova area
   { id:'personale', nome:'Personale', icona:'personale', schede:[
       { pg:'personale', nome:'Persone' }, { pg:'presenze', nome:'Presenze' }, { pg:'nuova-giornata', nome:'Nuova giornata' }, { pg:'anagrafica', nome:'Anagrafica' },
       { pg:'scheda-dip', nome:'Scheda dipendente' }, { pg:'saldi', nome:'Saldi' }, { pg:'anticipi', nome:'Pagamenti' },

@@ -14,6 +14,12 @@ Riepilogo per ripartire in una nuova chat. Tutto il lavoro è su `main` (repo = 
 - **Amministrazione** (`preventivi`, SW v19):
   - Certifica ricavo = somma consuntivi senza preventivo; "Da fatturare" nella scheda referente (col **residuo**); **cantiere obbligatorio** al salvataggio consuntivo; avviso se consuntivo ≠ preventivo; stato "Fatturato".
 
+- **Nuova area Fornitori** (`fornitori.js`, gennaio 2027): cinque viste (Da fare, Fatture, Fornitori, Pagamenti, Report).
+  - Fatture e note di credito di Genya entrano da sole in `fatture_acquisto` con `fornitori_allinea()` (database, ogni 30 minuti e all'apertura). In alto si vede se i due archivi tornano.
+  - I pagamenti stanno in `fornitori_pagamenti` + `fornitori_pagamenti_fatture` e si scrivono solo con le funzioni `forn_…`. Robot, Quadratura e pagine classiche continuano a funzionare: un trigger riporta nel registro i pagamenti fatti da lì.
+  - Le note di credito nuove arrivano "da sistemare" e non cambiano il debito finché Giuseppe non sceglie.
+  - Le letture di `fatture_acquisto` sono a pagine (limite Supabase di 1000 righe). Prova dedicata: `node strumenti/prova-fornitori.js`.
+
 ## Riconciliazioni dati fatte
 - **GAETA** (`mqldv7z16ss`): creati periodi Giugno (6.500, fatt. 169) e Luglio (13.707,59, fatt. 196); scollegate dal cantiere le fatture **126** e **226** (periodi precedenti / Procult per errore). Ricavo documentale 32.457,59 · da fatturare 710 (CONS-2026-005, ottobre).
 - **Affissioni Safeguard** (`ag649dd9cd35`): fattura 270 allocata a CONS-2026-007 (18.980) → da fatturare 0; CONS-2026-007 messo a "Fatturato"; le due bozze vecchie CONS-2026-003/004 **annullate** (non cancellate).
