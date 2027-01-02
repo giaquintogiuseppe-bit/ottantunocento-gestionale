@@ -6894,6 +6894,7 @@ function _expCant(id){ const c=(DB.cantieri||[]).find(x=>x.id===id); if(!c){ toa
 // serve solo a compilare Genya. L'invio allo SdI resta un passo manuale con ok.
 // ══════════════════════════════════════════════════════════════════════════
 let _gfRighe=[];
+let _gfPreventivi=[];
 function _gfEuro(v){ v=Math.round((parseFloat(v)||0)*100)/100; return v.toFixed(2).replace('.',','); }
 function _gfNum(v){ return parseFloat(String(v==null?'':v).replace(',','.'))||0; }
 function _gfClientiOpts(){
@@ -6933,6 +6934,42 @@ function gfPrefillCliente(){
   set('gf-rs',c.ragioneSociale); set('gf-piva',c.piva); set('gf-cf',c.piva); set('gf-email',c.email); set('gf-viaNome',c.indirizzo);
   toast('Dati cliente pre-compilati — controlla PEC, cod. destinatario e indirizzo');
 }
+function _gfCaricaPreventivi(){
+  const sel=document.getElementById('gf-prev-sel'); if(!sel) return Promise.resolve();
+  const dipingi=()=>{ const cur=sel.value;
+    sel.innerHTML='<option value="">— nessuno —</option>'+_gfPreventivi.map(p=>`<option value="${esc(p.numero)}">${esc(p.numero)} · ${esc(String(p.oggetto||p.cliente_nome||'').slice(0,60))}</option>`).join('');
+    if(cur) sel.value=cur; };
+  if(_gfPreventivi.length){ dipingi(); return Promise.resolve(); }
+  return fetch(SUPABASE_URL+'/rest/v1/preventivi?select=numero,cliente_nome,oggetto,data,stato&order=creato_il.desc&limit=500',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY},cache:'no-cache'})
+    .then(r=>r.json()).then(j=>{ _gfPreventivi=Array.isArray(j)?j:[]; dipingi(); }).catch(()=>{});
+}
+function _gfFetchPreventivo(numero){
+  if(!numero) return Promise.resolve(null);
+  return fetch(SUPABASE_URL+'/rest/v1/preventivi?numero=eq.'+encodeURIComponent(numero)+'&select=numero,oggetto,righe,iva_perc,iva_tipo,cliente_nome,cliente_piva,cliente_indirizzo,cliente_id&limit=1',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY},cache:'no-cache'})
+    .then(r=>r.json()).then(j=>(Array.isArray(j)&&j[0])?j[0]:null).catch(()=>null);
+}
+function _gfApplicaPreventivo(p){
+  if(!p) return;
+  const ivaP=(p.iva_perc!=null&&!isNaN(parseFloat(p.iva_perc)))?parseFloat(p.iva_perc):22;
+  const righe=Array.isArray(p.righe)?p.righe:[];
+  if(righe.length){
+    _gfRighe=righe.map(r=>({ descr:String(r.descrizione||r.descr||'').trim(), qta:(r.qta!=null?r.qta:1), prezzo:(r.prezzo!=null?r.prezzo:''), iva:ivaP, tipo:'Servizio' }));
+    _gfRenderRighe();
+  }
+  const note=document.getElementById('gf-note'); if(note) note.value=p.oggetto||'';
+  const byId=p.cliente_id?(DB.clienti||[]).find(x=>String(x.id)===String(p.cliente_id)):null;
+  const byName=(DB.clienti||[]).find(x=>(x.ragioneSociale||'').trim().toLowerCase()===String(p.cliente_nome||'').trim().toLowerCase());
+  const cli=byId||byName;
+  const set=(id,v,soloSeVuoto)=>{ const e=document.getElementById(id); if(e&&(!soloSeVuoto||!e.value)) e.value=(v==null?'':v); };
+  if(cli){ const s=document.getElementById('gf-cli-sel'); if(s){ s.value=cli.id; gfPrefillCliente(); } set('gf-rs',p.cliente_nome,true); }
+  else { set('gf-rs',p.cliente_nome); set('gf-piva',p.cliente_piva); set('gf-cf',p.cliente_piva); set('gf-viaNome',p.cliente_indirizzo); }
+  const ps=document.getElementById('gf-prev-sel'); if(ps&&p.numero) ps.value=p.numero;
+}
+function gfPrefillPreventivo(){
+  const sel=document.getElementById('gf-prev-sel'); const num=sel?sel.value:''; if(!num) return;
+  toast('Carico il preventivo '+num+'…');
+  _gfFetchPreventivo(num).then(p=>{ if(!p){ toast('⚠ Preventivo non trovato'); return; } _gfApplicaPreventivo(p); toast('Righe, oggetto→note e cliente presi dal preventivo '+num); });
+}
 function apriGenyaFatt(prefill){
   prefill=prefill||{};
   document.getElementById('modal-genyafatt')?.remove();
@@ -6945,6 +6982,9 @@ function apriGenyaFatt(prefill){
         <div style="background:rgba(232,84,84,.10);border:1px solid rgba(232,84,84,.35);border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:12px">
           ⚠ Questa scheda serve <b>solo a compilare Genya</b> (via Claude in Chrome). <b>NON</b> emette e <b>NON</b> invia nulla allo SdI: l'invio resta un passo manuale, solo dopo tua autorizzazione.
         </div>
+        <div style="font-weight:800;font-size:13px;margin-bottom:6px">Da preventivo</div>
+        <div style="margin-bottom:12px"><label style="display:block;font-size:11px;color:var(--text2);margin-bottom:3px">Pre-compila righe, oggetto→note e cliente da un preventivo</label>
+          <select id="gf-prev-sel" onchange="gfPrefillPreventivo()" style="width:100%;background:var(--navy);border:1px solid var(--brd);border-radius:8px;color:var(--text);font-size:13px;padding:7px 9px"><option value="">— nessuno —</option></select></div>
         <div style="font-weight:800;font-size:13px;margin-bottom:6px">Cliente</div>
         <div style="margin-bottom:8px"><label style="display:block;font-size:11px;color:var(--text2);margin-bottom:3px">Pre-compila da cliente esistente</label>
           <select id="gf-cli-sel" onchange="gfPrefillCliente()" style="width:100%;background:var(--navy);border:1px solid var(--brd);border-radius:8px;color:var(--text);font-size:13px;padding:7px 9px">${_gfClientiOpts()}</select></div>
@@ -6989,6 +7029,8 @@ function apriGenyaFatt(prefill){
             <select id="gf-scad" style="width:100%;background:var(--navy);border:1px solid var(--brd);border-radius:8px;color:var(--text);font-size:13px;padding:7px 9px">
               <option>Vista fattura</option><option>30 giorni</option><option>60 giorni</option><option>90 giorni</option></select></div>
         </div>
+        <div style="margin-top:10px"><label style="display:block;font-size:11px;color:var(--text2);margin-bottom:3px">Note (vanno nel campo "Note" della fattura Genya — es. l'oggetto del preventivo)</label>
+          <textarea id="gf-note" placeholder="Note da riportare nel campo Note della fattura" style="width:100%;min-height:54px;background:var(--navy);border:1px solid var(--brd);border-radius:8px;color:var(--text);font-size:13px;padding:7px 9px">${esc(prefill.note||'')}</textarea></div>
         <div style="display:flex;gap:8px;margin-top:6px">
           <button class="bp" onclick="gfGenera()">📄 Genera scheda</button>
           <button class="bs" onclick="gfCopia()">📋 Copia</button>
@@ -6998,20 +7040,25 @@ function apriGenyaFatt(prefill){
     </div></div>`;
   document.body.insertAdjacentHTML('beforeend', html);
   _gfRenderRighe();
+  try{ _gfCaricaPreventivi(); }catch(e){}
 }
 function apriGenyaFattDaCantiere(id){
   const c=(DB.cantieri||[]).find(x=>x.id===id); if(!c){ toast('⚠ Cantiere non trovato'); return; }
   const ricavo = (typeof _ricavoCommessa==='function' ? (_ricavoCommessa(c)||0) : 0);
+  const prevNum=c.preventivoRef||c.preventivoId||null;
   apriGenyaFatt({ clienteNome:c.committente||c.clienteNome||'', descr:c.nome||'', prezzo: ricavo>0? _gfEuro(ricavo).replace(',','.') : '' });
   // se il committente coincide con un cliente in anagrafica, preseleziona e pre-compila
   const cli=(DB.clienti||[]).find(x=>(x.ragioneSociale||'').trim().toLowerCase()===String(c.committente||'').trim().toLowerCase());
   if(cli){ const s=document.getElementById('gf-cli-sel'); if(s){ s.value=cli.id; gfPrefillCliente(); } }
+  // se il cantiere ha un preventivo collegato, riprendi oggetto→note e righe riga per riga
+  if(prevNum){ _gfFetchPreventivo(prevNum).then(p=>{ if(p){ _gfApplicaPreventivo(p); toast('Pre-compilato dal preventivo collegato '+prevNum); } else { toast('⚠ Preventivo collegato '+prevNum+' non trovato — compila a mano'); } }); }
 }
 function gfDaDettCant(){ const c=(DB.cantieri||[]).find(x=>x.nome===window._dettCantNome); if(c) apriGenyaFattDaCantiere(c.id); else apriGenyaFatt(); }
 function gfGenera(){
   _gfLeggiRighe();
   const g=id=>{ const e=document.getElementById(id); return e?e.value.trim():''; };
   const rs=g('gf-rs'); if(!rs){ toast('Manca la ragione sociale'); return; }
+  const noteTxt=g('gf-note'); const noteBlock=noteTxt? noteTxt.split('\n').map(l=>'   '+l).join('\n') : '   —';
   const piva=g('gf-piva'), cf=g('gf-cf')||piva;
   const tipoSogg=g('gf-tipo-sogg')==='pf'?'Persona fisica con Partita IVA':'Soggetto diverso da persona fisica (società)';
   const cod=g('gf-cod')|| (g('gf-pec')?'0000000':'');
@@ -7045,6 +7092,9 @@ FATTURA
 ${righeTxt.join('\n')||'   (nessuna riga)'}
    Pagamento:           ${g('gf-pag')}
    Scadenza:            ${g('gf-scad')}
+
+NOTE (da inserire nel campo "Note" della fattura)
+${noteBlock}
 
 TOTALI
    Imponibile:          ${_gfEuro(impon)} €
